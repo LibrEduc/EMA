@@ -517,6 +517,14 @@ body {
   background: var(--ema-panel);
 }
 
+/* Flyout non épinglé : forcer la fermeture (ContinuousFlyout se rouvre sinon). */
+html.ema-flyout-closed .blocklyFlyout,
+html.ema-flyout-closed .emaFlyoutSearch {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 /*
  * Une seule échelle texte Blockly :
  * toolbox = flyout = blocs = --ema-blockly-font (suit html N%).
