@@ -133,6 +133,9 @@ function contrastingInk(background: string): string {
  * Flyout continu : sync scroll→sélection + badges de catégorie colorés.
  */
 export class EmaContinuousFlyout extends ContinuousFlyout {
+  /** EMA : fermé au démarrage sauf si « Garder les blocs ouverts » est coché. */
+  override autoClose = true;
+
   constructor(workspaceOptions: Blockly.Options) {
     super(workspaceOptions);
     this.getWorkspace().addChangeListener((e: Blockly.Events.Abstract) => {
