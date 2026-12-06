@@ -10,7 +10,7 @@ import {
   getToolboxWithoutBoardCategory,
   UcBlocklyWorkspaceManager,
 } from "µcBlockly/core";
-import { registerToolboxSearchI18n } from "../vendor/ucBlockly/src/toolbox_search_i18n";
+import { registerToolboxSearchI18n } from "./toolbox_search_rail";
 import { changeLanguageToolbox } from "../vendor/ucBlockly/src/language";
 import {
   SHOW_BOARD_CATEGORY,
@@ -60,7 +60,6 @@ import {
   installToolboxIconRailToggle,
   setToolboxCollapseCopy,
 } from "./toolbox_collapse";
-import { installFlyoutSearchBar } from "./flyout_search";
 
 registerToolboxSearchI18n();
 registerContinuousToolbox();
@@ -204,11 +203,10 @@ const wireWorkspaceUi = (): void => {
   refreshCode = bindCodePanel(workspace, codeRoot, () => codeTarget);
   const flyoutPinned = readFlyoutOpen();
   installToolboxIconRailToggle(workspace);
-  installFlyoutSearchBar(workspace);
   syncToolboxCollapseLabels();
   resizeWorkspace();
   refreshCode();
-  // Après resize / search / rail : le ContinuousFlyout a tendance à se rouvrir.
+  // Après resize / rail : le ContinuousFlyout a tendance à se rouvrir.
   ensureFlyoutMatchesPin(flyoutPinned);
 
   // Clic catégorie : retirer le verrou CSS pour laisser le flyout s’afficher.

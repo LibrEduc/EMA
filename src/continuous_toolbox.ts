@@ -684,40 +684,30 @@ export function registerContinuousToolbox(): void {
     }
 
     /*
-     * Recherche : champ unique en tête du flyout.
-     * Catégorie search du rail masquée (évite la pastille écrasée).
+     * Recherche (comme BDuino) : champ natif dans le rail.
+     * Mode icônes → loupe ; sélection → rail élargi + champ utilisable.
      */
-    html.ema-flyout-search .blocklyToolboxCategoryContainer:has(#toolbox-search-input),
-    html.ema-flyout-search .blocklyToolboxCategory:has(#toolbox-search-input) {
-      position: absolute !important;
-      inline-size: 1px !important;
-      block-size: 1px !important;
-      margin: -1px !important;
-      padding: 0 !important;
-      overflow: hidden !important;
-      clip: rect(0, 0, 0, 0) !important;
-      border: 0 !important;
-      opacity: 0 !important;
-      pointer-events: none !important;
-    }
-    .emaFlyoutSearch {
-      position: absolute;
-      z-index: 30;
-      display: flex;
-      align-items: center;
-      box-sizing: border-box;
+    .bdToolboxSearchIcon {
+      display: none;
+      inline-size: 1.25rem;
+      block-size: 1.25rem;
       margin: 0;
-      padding: 0.35rem 0.45rem;
-      overflow: hidden;
-      background: #edf2f7;
-      border-inline-end: 1px solid #b7c4d2;
-      border-block-end: 1px solid #b7c4d2;
-      pointer-events: auto;
+      line-height: 1;
+      color: #1a2332;
+      pointer-events: none;
     }
-    .emaFlyoutSearch-input {
+    .bdToolboxSearchIcon svg {
       inline-size: 100%;
+      block-size: 100%;
+      display: block;
+    }
+    .bdToolboxSearchField {
+      box-sizing: border-box;
+      width: calc(100% - 1rem);
+      min-width: 0;
+      max-width: 100%;
+      margin-inline: 0.5rem !important;
       min-block-size: 2.35rem;
-      margin: 0;
       padding: 0.4rem 0.65rem;
       border: 2px solid #1a2332;
       border-radius: 0.55rem;
@@ -726,11 +716,56 @@ export function registerContinuousToolbox(): void {
       font: inherit;
       font-size: var(--ema-blockly-font, 0.875rem);
       font-weight: 600;
-      box-sizing: border-box;
     }
-    .emaFlyoutSearch-input:focus {
+    .bdToolboxSearchField:focus {
       outline: 3px solid #0b6e4f;
       outline-offset: 2px;
+    }
+    html.ema-toolbox-icons-only .bdToolboxSearchIcon {
+      display: inline-block !important;
+    }
+    html.ema-toolbox-icons-only .bdToolboxSearchField {
+      position: absolute !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      white-space: nowrap !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+    html.ema-toolbox-icons-only.toolbox-search-rail-open .blocklyToolboxDiv {
+      width: min(14rem, 42vw) !important;
+      min-width: min(14rem, 42vw) !important;
+      max-width: min(14rem, 42vw) !important;
+      z-index: 85;
+    }
+    html.ema-toolbox-icons-only.toolbox-search-rail-open .bdToolboxSearchCategory,
+    html.ema-toolbox-icons-only.toolbox-search-rail-open .bdToolboxSearchCategory.blocklyTreeRow {
+      width: calc(100% - 0.5rem) !important;
+      min-width: 0 !important;
+      max-width: none !important;
+      height: auto !important;
+      min-height: 2.5rem !important;
+      justify-content: stretch !important;
+    }
+    html.ema-toolbox-icons-only.toolbox-search-rail-open .bdToolboxSearchIcon {
+      display: none !important;
+    }
+    html.ema-toolbox-icons-only.toolbox-search-rail-open .bdToolboxSearchField {
+      position: static !important;
+      width: calc(100% - 0.75rem) !important;
+      height: auto !important;
+      min-height: 2rem !important;
+      margin: 0 0.35rem !important;
+      padding: 0.25rem 0.45rem !important;
+      clip-path: none !important;
+      overflow: visible !important;
+      opacity: 1 !important;
+      pointer-events: auto !important;
     }
 
     /* Hover = teinte de la catégorie (lisible) + bordure pleine + ombre */

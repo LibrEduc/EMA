@@ -518,8 +518,7 @@ body {
 }
 
 /* Flyout non épinglé : forcer la fermeture (ContinuousFlyout se rouvre sinon). */
-html.ema-flyout-closed .blocklyFlyout,
-html.ema-flyout-closed .emaFlyoutSearch {
+html.ema-flyout-closed .blocklyFlyout {
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
