@@ -275,6 +275,7 @@ function hookFlyoutPosition(workspace: Blockly.WorkspaceSvg): void {
   originalPosition = flyout.position.bind(flyout);
   flyout.position = () => {
     originalPosition?.();
+    // Ne pas forcer l’affichage : si le flyout est fermé, seule la barre est masquée.
     layoutBar(workspace);
   };
 }
@@ -290,7 +291,14 @@ export function installFlyoutSearchBar(workspace: Blockly.WorkspaceSvg): void {
   document.documentElement.classList.add("ema-flyout-search");
   hookFlyoutPosition(workspace);
   requestAnimationFrame(() => {
-    workspace.getFlyout()?.position?.();
-    layoutBar(workspace);
+    const flyout = workspace.getFlyout() as FlyoutWithPosition | null;
+    if (flyout?.isVisible?.()) {
+      layoutBar(workspace);
+      return;
+    }
+    const bar = getBar();
+    if (bar) {
+      bar.hidden = true;
+    }
   });
 }

@@ -163,6 +163,9 @@ function measureLikeLabel(labelText: SVGTextElement, text: string): number {
 
 /** Flyout continu : une seule catégorie à la fois, badges de catégorie colorés. */
 export class EmaContinuousFlyout extends ContinuousFlyout {
+  /** EMA : fermé au démarrage sauf si « Garder les blocs ouverts » est coché. */
+  override autoClose = true;
+
   constructor(workspaceOptions: Blockly.Options) {
     super(workspaceOptions);
   }

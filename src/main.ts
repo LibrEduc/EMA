@@ -52,6 +52,7 @@ import {
   isUiLanguage,
   loadUiLanguage,
   saveUiLanguage,
+  shareLanguageWithUcBlockly,
   type UiLanguage,
 } from "./i18n";
 import {
@@ -108,6 +109,7 @@ let uiLanguage: UiLanguage = loadUiLanguage();
 let codeTarget: CodeTarget = loadCodeTarget();
 let refreshCode: () => void = () => undefined;
 
+shareLanguageWithUcBlockly(uiLanguage);
 applyDocumentDirection(uiLanguage);
 applyUcBlocklyLocale(uiLanguage);
 applyShellStrings(uiLanguage, codeTarget);
@@ -155,31 +157,54 @@ const manager = new UcBlocklyWorkspaceManager({
   deferMinimapInit: true,
 });
 
-const FLYOUT_OPEN_KEY = "ema.flyoutOpen";
+/** v2 : ancien défaut « ouvert » ignoré (clé précédente laissait le flyout ouvert). */
+const FLYOUT_OPEN_KEY = "ema.flyoutOpen.v2";
 const flyoutOpenToggle = document.getElementById(
   "ema-flyout-open",
 ) as HTMLInputElement | null;
 
-/** Mode élève : flyout ouvert par défaut. */
+/** Mode élève : flyout fermé par défaut. */
 const readFlyoutOpen = (): boolean => {
   try {
     const raw = window.localStorage.getItem(FLYOUT_OPEN_KEY);
     if (raw === null) {
-      return true;
+      return false;
     }
     return raw === "true";
   } catch {
-    return true;
+    return false;
   }
 };
 
 const applyFlyoutOpen = (pinned: boolean): void => {
+  document.documentElement.classList.toggle("ema-flyout-pinned", pinned);
+  document.documentElement.classList.toggle("ema-flyout-closed", !pinned);
   manager.applyFlyoutPinnedOpen(pinned);
   try {
     window.localStorage.setItem(FLYOUT_OPEN_KEY, pinned ? "true" : "false");
   } catch {
     // ignore
   }
+};
+
+/** ContinuousFlyout se réouvre pendant le layout — refermer après le câblage UI. */
+const ensureFlyoutMatchesPin = (pinned: boolean): void => {
+  applyFlyoutOpen(pinned);
+  if (pinned) {
+    return;
+  }
+  const close = (): void => {
+    manager.closeFlyout();
+    document.documentElement.classList.add("ema-flyout-closed");
+  };
+  close();
+  requestAnimationFrame(() => {
+    close();
+    requestAnimationFrame(close);
+  });
+  window.setTimeout(close, 0);
+  window.setTimeout(close, 50);
+  window.setTimeout(close, 200);
 };
 
 const resizeWorkspace = (): void => {
@@ -218,12 +243,24 @@ const wireWorkspaceUi = (): void => {
   refreshCode = bindCodePanel(workspace, codeRoot, () => codeTarget);
   // Un changement de langue recrée le workspace : l'écouteur est reposé à chaque fois.
   clearOnBlockEdit(workspace, clearHubFeedback);
-  applyFlyoutOpen(readFlyoutOpen());
+  const flyoutPinned = readFlyoutOpen();
   installToolboxIconRailToggle(workspace);
   installFlyoutSearchBar(workspace);
   syncToolboxCollapseLabels();
   resizeWorkspace();
   refreshCode();
+  // Après resize / search / rail : le ContinuousFlyout a tendance à se rouvrir.
+  ensureFlyoutMatchesPin(flyoutPinned);
+
+  // Clic catégorie : retirer le verrou CSS pour laisser le flyout s’afficher.
+  workspace.addChangeListener((event: Blockly.Events.Abstract) => {
+    if (
+      event.type === Blockly.Events.TOOLBOX_ITEM_SELECT &&
+      !readFlyoutOpen()
+    ) {
+      document.documentElement.classList.remove("ema-flyout-closed");
+    }
+  });
 };
 
 manager.setupPlugins(false);
@@ -394,7 +431,7 @@ restartBtn?.addEventListener("click", () => {
   workspace.clear();
   workspace.clearUndo();
   seedProgramStructure(workspace);
-  applyFlyoutOpen(flyoutOpenToggle?.checked ?? true);
+  applyFlyoutOpen(flyoutOpenToggle?.checked ?? false);
   refreshCode();
   resizeWorkspace();
 });
@@ -466,6 +503,7 @@ const applyLanguage = (language: UiLanguage): void => {
 
   uiLanguage = language;
   saveUiLanguage(language);
+  shareLanguageWithUcBlockly(language);
   applyDocumentDirection(language);
   applyUcBlocklyLocale(language);
   applyShellStrings(language, codeTarget);
