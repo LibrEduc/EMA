@@ -86,6 +86,26 @@ export function setToolboxSearchRailOpen(open: boolean): void {
 }
 
 /**
+ * The plugin reads its labels from Blockly's own translations ("Aucun enregistrement
+ * correspondant trouvé"): point them at the µcBlockly wording.
+ */
+export function pointSearchMessagesAtUcBlockly(): void {
+  const messages = Blockly.Msg as Record<string, string>;
+  messages.TOOLBOX_SEARCH_PROMPT = getMsg("TOOLBOX_SEARCH_HINT", DEFAULT_HINT);
+  messages.TOOLBOX_SEARCH_NO_RESULTS = getMsg("TOOLBOX_SEARCH_NO_MATCH", DEFAULT_NO_MATCH);
+}
+
+// A query left in the field would no longer match what the flyout shows once another category
+// is selected. matchBlocks() only resets the results here: the plugin skips the redraw when unselected.
+export function clearQuery(category: { searchField?: HTMLInputElement; matchBlocks?: () => void }): void {
+  if (!category.searchField?.value) {
+    return;
+  }
+  category.searchField.value = "";
+  category.matchBlocks?.();
+}
+
+/**
  * Registers the multilingual toolbox-search category. Call once after importing `\@blockly/toolbox-search`.
  */
 export function registerToolboxSearchI18n(): void {
@@ -105,7 +125,6 @@ export function registerToolboxSearchI18n(): void {
   type SearchCategoryInstance = InstanceType<typeof Base> & {
     searchField?: HTMLInputElement;
     flyoutItems_?: Array<{ kind: string; text?: string }>;
-    parentToolbox_?: { refreshSelection?: () => void };
     matchBlocks?: () => void;
     rowDiv_?: HTMLElement | null;
     rowContents_?: HTMLElement | null;
@@ -162,6 +181,7 @@ export function registerToolboxSearchI18n(): void {
         });
       } else if (!isSelected) {
         setToolboxSearchRailOpen(false);
+        clearQuery(this as unknown as SearchCategoryInstance);
       }
     }
 
@@ -174,27 +194,9 @@ export function registerToolboxSearchI18n(): void {
   if (typeof originalMatchBlocks === "function") {
     (ToolboxSearchCategoryI18n.prototype as unknown as SearchCategoryInstance).matchBlocks =
       function (this: SearchCategoryInstance) {
+        // Before each match: the language may have changed since the last one.
+        pointSearchMessagesAtUcBlockly();
         originalMatchBlocks.call(this);
-        const items = (this as unknown as Record<string, unknown>).flyoutItems_ as
-          | Array<{ kind: string; text?: string }>
-          | undefined;
-        let replaced = false;
-        if (items) {
-          for (const item of items) {
-            if (item.kind === "label" && typeof item.text === "string") {
-              if (item.text === DEFAULT_HINT) {
-                item.text = getMsg("TOOLBOX_SEARCH_HINT", DEFAULT_HINT);
-                replaced = true;
-              } else if (item.text === DEFAULT_NO_MATCH) {
-                item.text = getMsg("TOOLBOX_SEARCH_NO_MATCH", DEFAULT_NO_MATCH);
-                replaced = true;
-              }
-            }
-          }
-        }
-        if (replaced && this.parentToolbox_?.refreshSelection) {
-          this.parentToolbox_.refreshSelection();
-        }
       };
   }
 

@@ -10,11 +10,17 @@ import {
   ContinuousToolbox,
   RecyclableBlockFlyoutInflater,
 } from "@blockly/continuous-toolbox";
-import { resolveFlyoutDefinition } from "./flyout_category_filter";
+import { categoryToShow, resolveFlyoutDefinition } from "./flyout_category_filter";
 import {
   computeCategoryLabelWidth,
   computeFlyoutWidthForLabel,
 } from "./flyout_label_metrics";
+import {
+  MIN_FLYOUT_WIDTH_PX,
+  currentFlyoutWidthPx,
+  placeResizeHandle,
+  type ResizableFlyout,
+} from "./flyout_width";
 
 /** Inflater pour les séparateurs de catégories en mode continu. */
 class CategoryFlyoutInflater implements Blockly.IFlyoutInflater {
@@ -129,6 +135,7 @@ function contrastingInk(background: string): string {
 }
 
 const LABEL_STROKE_PX = 3;
+const LABEL_SIDE_MARGIN_PX = 10;
 const DEFAULT_SCROLLBAR_PX = 12;
 
 /** Largeur réelle de la barre verticale du flyout (repli : 12 px). */
@@ -178,6 +185,154 @@ export class EmaContinuousFlyout extends ContinuousFlyout {
     return 1;
   }
 
+  // In RTL the plugin puts the flyout at the right edge of the board view. A flyout that covers
+  // the board (autoClose) does not shrink that view, so the edge is the toolbox's: the flyout
+  // went under the toolbox and off screen. A pinned flyout shrinks the view: the plugin is right.
+  override getX(): number {
+    const pluginX = super.getX();
+    if (!this.isToolboxFlyout_() || !this.RTL || !this.isVisible() || !this.autoClose) {
+      return pluginX;
+    }
+    return pluginX - this.getWidth();
+  }
+
+  // Every content-driven width change goes through here (show, new variable, handle): Blockly
+  // sizes the flyout on its widest block, then the width the student chose replaces it.
+  protected override reflowInternal_(): void {
+    super.reflowInternal_();
+    if (this.isToolboxFlyout_()) {
+      this.applyWidthPx_(currentFlyoutWidthPx(this.resizable_));
+    }
+  }
+
+  // A window resize only repositions the flyout: fit the chosen width to the new room here.
+  override position(): void {
+    if (!this.isToolboxFlyout_()) {
+      super.position();
+      return;
+    }
+    const widthPx = currentFlyoutWidthPx(this.resizable_);
+    if (this.isVisible() && this.width_ !== widthPx) {
+      this.applyWidthPx_(widthPx);
+      return;
+    }
+    super.position();
+    this.placeResizeHandle_();
+  }
+
+  // Same steps as Blockly's own reflow after a width change, RTL alignment included.
+  private applyWidthPx_(widthPx: number): void {
+    if (this.width_ === widthPx) {
+      return;
+    }
+    this.width_ = widthPx;
+    if (this.RTL) {
+      // Blockly right-aligns each item on the width it computed from the content.
+      const scale = this.getWorkspace().scale;
+      for (const item of this.getContents()) {
+        const element = item.getElement();
+        const box = element.getBoundingRectangle();
+        const rightAlignedX = widthPx / scale - box.getWidth() - this.MARGIN - this.tabWidth_;
+        element.moveBy(rightAlignedX - box.left, 0);
+      }
+    }
+    this.position();
+    this.targetWorkspace.resizeContents();
+    this.targetWorkspace.recordDragTargets();
+    this.refitCategoryLabels_();
+  }
+
+  // Closing the flyout does not call position(): hide the handle here.
+  override setVisible(visible: boolean): void {
+    super.setVisible(visible);
+    if (this.isToolboxFlyout_()) {
+      this.placeResizeHandle_();
+    }
+  }
+
+  // Blockly builds the trashcan flyout from the same registered class: width and handle are the toolbox's.
+  private isToolboxFlyout_(): boolean {
+    return this.targetWorkspace?.getToolbox()?.getFlyout() === this;
+  }
+
+  private railWidthPx_(): number {
+    return this.targetWorkspace?.getToolbox()?.getWidth() ?? 0;
+  }
+
+  private readonly resizable_: ResizableFlyout = {
+    isRtl: () => this.RTL,
+    railWidthPx: () => this.railWidthPx_(),
+    minWidthPx: () => this.minWidthPx_(),
+    contentWidthPx: () => this.widestBlockWidthPx_(),
+    relayout: () => this.reflow(),
+  };
+
+  private placeResizeHandle_(): void {
+    const injectionDiv = this.targetWorkspace?.getInjectionDiv();
+    if (!injectionDiv) {
+      return;
+    }
+    // Blockly's own numbers, not a DOM measure: at start the flyout is laid out while CSS still hides it.
+    const flyoutBox = this.isVisible() ? { leftPx: this.getX(), widthPx: this.getWidth() } : null;
+    placeResizeHandle(injectionDiv, this.resizable_, flyoutBox);
+  }
+
+  /** Narrowest the flyout may get: the category badge and the search hint must fit. */
+  private minWidthPx_(): number {
+    const widestTextPx = this.widestLabelTextPx_();
+    if (widestTextPx === 0) {
+      return MIN_FLYOUT_WIDTH_PX;
+    }
+    const widthForBadgesPx = computeFlyoutWidthForLabel({
+      textWidth: widestTextPx,
+      sideMargin: LABEL_SIDE_MARGIN_PX,
+      scrollbarWidth: flyoutScrollbarWidth(),
+    });
+    return Math.max(MIN_FLYOUT_WIDTH_PX, Math.ceil(widthForBadgesPx));
+  }
+
+  /** Width the flyout needs to show its widest block whole (labels left out: they follow the flyout). */
+  private widestBlockWidthPx_(): number {
+    let widestBlockPx = 0;
+    for (const item of this.getContents()) {
+      const element = item.getElement();
+      if (element instanceof Blockly.BlockSvg) {
+        widestBlockPx = Math.max(widestBlockPx, element.getHeightWidth().width);
+      }
+    }
+    return widestBlockPx + this.MARGIN * 2 + this.tabWidth_ + flyoutScrollbarWidth();
+  }
+
+  // Badges span the flyout width: after a width change, stretch them again. Only the drawn
+  // background moves: writing element.width would grow the flyout on every reflow.
+  private refitCategoryLabels_(): void {
+    const viewWidth = this.getWorkspace().getMetrics().viewWidth;
+    const sideMargin = LABEL_SIDE_MARGIN_PX;
+    for (const item of this.getContents()) {
+      const element = item.getElement();
+      if (!(element instanceof Blockly.FlyoutButton) || !element.isLabel()) {
+        continue;
+      }
+      const root = element.getSvgRoot();
+      if (!root.classList.contains("emaFlyoutCategoryLabel")) {
+        continue;
+      }
+      const bg = root.querySelector(".blocklyFlyoutLabelBackground");
+      const text = root.querySelector(".blocklyFlyoutLabelText");
+      const fullWidth = computeCategoryLabelWidth({
+        viewWidth,
+        sideMargin,
+        scrollbarWidth: flyoutScrollbarWidth(),
+        stroke: LABEL_STROKE_PX,
+        textWidth: text instanceof SVGTextElement ? text.getComputedTextLength() : 0,
+      });
+      const bgX = sideMargin - element.getPosition().x;
+      bg?.setAttribute("x", String(bgX));
+      bg?.setAttribute("width", String(fullWidth));
+      text?.setAttribute("x", String(bgX + fullWidth / 2));
+    }
+  }
+
   override scrollToCategory(category: Blockly.ISelectableToolboxItem): void {
     if (this.fullDef_) {
       // Le filtre lit la catégorie déjà sélectionnée par la toolbox.
@@ -197,10 +352,17 @@ export class EmaContinuousFlyout extends ContinuousFlyout {
         toolbox && "getSelectedItem" in toolbox
           ? (toolbox as Blockly.Toolbox).getSelectedItem()
           : null;
-      const categoryName =
-        selected && typeof selected.getName === "function"
-          ? selected.getName()
-          : "";
+      const selectedName =
+        selected && typeof selected.getName === "function" ? selected.getName() : "";
+      const searchField = (selected as { searchField?: HTMLInputElement } | null)?.searchField;
+      const categoryName = categoryToShow(
+        selectedName,
+        searchField ? searchField.value : null,
+        this.lastCategoryName_,
+      );
+      if (!searchField) {
+        this.lastCategoryName_ = selectedName;
+      }
       const categoryNames = (toolbox?.getToolboxItems() ?? [])
         .filter((item) => item instanceof Blockly.ToolboxCategory)
         .map((item) => (item as Blockly.ToolboxCategory).getName());
@@ -214,27 +376,8 @@ export class EmaContinuousFlyout extends ContinuousFlyout {
     this.styleCategoryLabels_();
   }
 
-  // super.show() sizes the flyout on bare label text, but the badge adds padding and margins.
-  // The search hint counts even when hidden, so the width does not jump between categories.
-  private widenForLabels_(sideMargin: number): void {
-    const widestTextPx = this.widestLabelTextPx_();
-    if (widestTextPx === 0) {
-      return;
-    }
-    const flyoutWidthForBadges = computeFlyoutWidthForLabel({
-      textWidth: widestTextPx,
-      sideMargin,
-      scrollbarWidth: flyoutScrollbarWidth(),
-    });
-    if (flyoutWidthForBadges <= this.getWidth()) {
-      return;
-    }
-    // Same steps as Blockly's own reflow after a width change.
-    this.width_ = flyoutWidthForBadges;
-    this.position();
-    this.targetWorkspace.resizeContents();
-    this.targetWorkspace.recordDragTargets();
-  }
+  /** Last real category shown, to come back to while the search field is empty. */
+  private lastCategoryName_ = "";
 
   /** Widest label text in the flyout, search hint included. 0 when there is no label. */
   private widestLabelTextPx_(): number {
@@ -243,10 +386,16 @@ export class EmaContinuousFlyout extends ContinuousFlyout {
     for (const item of this.getContents()) {
       const element = item.getElement();
       if (element instanceof Blockly.FlyoutButton && element.isLabel()) {
-        widestTextPx = Math.max(widestTextPx, element.width);
         labelTextForFont ??= element
           .getSvgRoot()
           .querySelector<SVGTextElement>(".blocklyFlyoutLabelText");
+        // Not element.width: once styled, a badge is as wide as the flyout.
+        if (labelTextForFont) {
+          widestTextPx = Math.max(
+            widestTextPx,
+            measureLikeLabel(labelTextForFont, element.getButtonText()),
+          );
+        }
       }
     }
     if (labelTextForFont) {
@@ -267,9 +416,7 @@ export class EmaContinuousFlyout extends ContinuousFlyout {
       return;
     }
 
-    const sideMargin = 10;
-    // Before reading viewWidth: this may widen the flyout.
-    this.widenForLabels_(sideMargin);
+    const sideMargin = LABEL_SIDE_MARGIN_PX;
     const viewWidth = this.getWorkspace().getMetrics().viewWidth;
     const radius = 10;
     const rootPx = Number.parseFloat(
@@ -649,15 +796,11 @@ export function registerContinuousToolbox(): void {
       justify-content: center;
       align-items: center;
       margin-block-start: auto;
-      padding: 0.25rem 0.35rem 0.35rem;
+      padding: 0.25rem 0 0.35rem;
       inline-size: 100%;
       box-sizing: border-box;
-      background: linear-gradient(
-        180deg,
-        rgb(237 242 247 / 0%) 0%,
-        rgb(237 242 247 / 95%) 35%,
-        #edf2f7 100%
-      );
+      /* The rail gradient shows through: a lighter band here looked like a separate panel. */
+      background: transparent;
       z-index: 3;
     }
     .emaToolboxRailToggle {
@@ -669,17 +812,32 @@ export function registerContinuousToolbox(): void {
       margin: 0;
       min-block-size: 2.75rem;
       padding: 0.35rem 0.65rem;
-      border: 2px solid #1a2332;
+      /* Same box as a category, so the button belongs to the rail. */
+      border: 2px solid transparent;
       border-radius: 0.7rem;
-      background: #ffffff;
+      background: rgb(255 255 255 / 72%);
       color: #1a2332;
       font: inherit;
       font-size: var(--ema-blockly-font, 0.875rem);
       font-weight: 800;
       cursor: pointer;
-      inline-size: max-content;
+      inline-size: calc(100% - 0.6rem);
       max-inline-size: 100%;
-      box-shadow: 0 2px 8px rgb(26 35 50 / 12%);
+    }
+    .emaToolboxRailToggle:hover {
+      background: #ffffff;
+      border-color: rgb(26 35 50 / 35%);
+    }
+    /* Group break: twice the gap between categories, with a line as wide as a category. */
+    .blocklyToolboxSeparator,
+    .blocklyTreeSeparator {
+      inline-size: calc(100% - 0.6rem);
+      margin: 4px auto !important;
+      border-block-end: 1px solid #b7c4d2 !important;
+    }
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyToolboxSeparator,
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyTreeSeparator {
+      margin-block: 2.5px !important;
     }
     .emaToolboxRailToggle:focus-visible {
       outline: 3px solid #0b6e4f;
@@ -694,7 +852,8 @@ export function registerContinuousToolbox(): void {
       inline-size: 100%;
       block-size: 100%;
     }
-    html.ema-toolbox-icons-only .emaToolboxRailToggle-label {
+    /* Every icons-only rule carries :not(.toolbox-search-rail-open): while searching, the rail shows its labels. */
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .emaToolboxRailToggle-label {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
@@ -705,9 +864,9 @@ export function registerContinuousToolbox(): void {
       white-space: nowrap;
       border: 0;
     }
-    html.ema-toolbox-icons-only .blocklyToolboxCategoryLabel,
-    html.ema-toolbox-icons-only .blocklyTreeLabel,
-    html.ema-toolbox-icons-only .emaCategoryLabel {
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyToolboxCategoryLabel,
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyTreeLabel,
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .emaCategoryLabel {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
@@ -719,16 +878,16 @@ export function registerContinuousToolbox(): void {
       border: 0;
     }
     /* Mode icônes : rail serré ≈ taille du bouton chevron */
-    html.ema-toolbox-icons-only {
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) {
       --ema-toolbox-icon-rail: 2.6rem;
     }
-    html.ema-toolbox-icons-only .emaCategoryIcon {
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .emaCategoryIcon {
       margin: 0 !important;
       width: 1.45rem;
       height: 1.45rem;
     }
-    html.ema-toolbox-icons-only .blocklyToolboxCategory,
-    html.ema-toolbox-icons-only .blocklyTreeRow {
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyToolboxCategory,
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyTreeRow {
       inline-size: var(--ema-toolbox-icon-rail) !important;
       min-inline-size: var(--ema-toolbox-icon-rail) !important;
       max-inline-size: var(--ema-toolbox-icon-rail) !important;
@@ -738,15 +897,15 @@ export function registerContinuousToolbox(): void {
       padding: 0.3rem !important;
       margin: 0.2rem auto !important;
     }
-    html.ema-toolbox-icons-only .blocklyToolboxDiv {
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyToolboxDiv {
       width: calc(var(--ema-toolbox-icon-rail) + 0.55rem) !important;
       min-width: calc(var(--ema-toolbox-icon-rail) + 0.55rem) !important;
       max-width: calc(var(--ema-toolbox-icon-rail) + 0.55rem) !important;
     }
-    html.ema-toolbox-icons-only .emaToolboxRailFooter {
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .emaToolboxRailFooter {
       padding-inline: 0.2rem;
     }
-    html.ema-toolbox-icons-only .emaToolboxRailToggle {
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .emaToolboxRailToggle {
       inline-size: var(--ema-toolbox-icon-rail) !important;
       min-inline-size: var(--ema-toolbox-icon-rail) !important;
       max-inline-size: var(--ema-toolbox-icon-rail) !important;
@@ -756,9 +915,9 @@ export function registerContinuousToolbox(): void {
       padding: 0.3rem !important;
       gap: 0;
     }
-    html.ema-toolbox-icons-only .emaCategory--hover:not(.emaCategory--selected),
-    html.ema-toolbox-icons-only .blocklyToolboxCategory:hover:not(.emaCategory--selected),
-    html.ema-toolbox-icons-only .blocklyTreeRow:hover:not(.emaCategory--selected) {
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .emaCategory--hover:not(.emaCategory--selected),
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyToolboxCategory:hover:not(.emaCategory--selected),
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyTreeRow:hover:not(.emaCategory--selected) {
       transform: none;
     }
 
@@ -800,10 +959,26 @@ export function registerContinuousToolbox(): void {
       outline: 3px solid #0b6e4f;
       outline-offset: 2px;
     }
-    html.ema-toolbox-icons-only .bdToolboxSearchIcon {
+    /* Where the field shows, its row is a bare holder: a category box around it drew a box in a box. */
+    html:not(.ema-toolbox-icons-only) .blocklyToolboxCategory.bdToolboxSearchCategory,
+    html.toolbox-search-rail-open .blocklyToolboxCategory.bdToolboxSearchCategory {
+      border-width: 0 !important;
+      outline: none !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      padding: 0 !important;
+      min-block-size: 0 !important;
+    }
+    /* ...and the field takes the row's full width, edge to edge with the category boxes below. */
+    html:not(.ema-toolbox-icons-only) .bdToolboxSearchCategory .bdToolboxSearchField,
+    html.toolbox-search-rail-open .bdToolboxSearchCategory .bdToolboxSearchField {
+      width: 100% !important;
+      margin-inline: 0 !important;
+    }
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .bdToolboxSearchIcon {
       display: inline-block !important;
     }
-    html.ema-toolbox-icons-only .bdToolboxSearchField {
+    html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .bdToolboxSearchField {
       position: absolute !important;
       width: 1px !important;
       height: 1px !important;
@@ -815,36 +990,6 @@ export function registerContinuousToolbox(): void {
       white-space: nowrap !important;
       opacity: 0 !important;
       pointer-events: none !important;
-    }
-    html.ema-toolbox-icons-only.toolbox-search-rail-open .blocklyToolboxDiv {
-      width: min(14rem, 42vw) !important;
-      min-width: min(14rem, 42vw) !important;
-      max-width: min(14rem, 42vw) !important;
-      z-index: 85;
-    }
-    html.ema-toolbox-icons-only.toolbox-search-rail-open .bdToolboxSearchCategory,
-    html.ema-toolbox-icons-only.toolbox-search-rail-open .bdToolboxSearchCategory.blocklyTreeRow {
-      width: calc(100% - 0.5rem) !important;
-      min-width: 0 !important;
-      max-width: none !important;
-      height: auto !important;
-      min-height: 2.5rem !important;
-      justify-content: stretch !important;
-    }
-    html.ema-toolbox-icons-only.toolbox-search-rail-open .bdToolboxSearchIcon {
-      display: none !important;
-    }
-    html.ema-toolbox-icons-only.toolbox-search-rail-open .bdToolboxSearchField {
-      position: static !important;
-      width: calc(100% - 0.75rem) !important;
-      height: auto !important;
-      min-height: 2rem !important;
-      margin: 0 0.35rem !important;
-      padding: 0.25rem 0.45rem !important;
-      clip-path: none !important;
-      overflow: visible !important;
-      opacity: 1 !important;
-      pointer-events: auto !important;
     }
 
     /* Hover = teinte de la catégorie (lisible) + bordure pleine + ombre */

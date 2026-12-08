@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  categoryToShow,
   resolveFlyoutDefinition,
   sliceFlyoutContentsForCategory,
 } from "./flyout_category_filter";
@@ -179,5 +180,23 @@ describe("resolveFlyoutDefinition", () => {
         { kind: "block", type: "free_2" },
       ]);
     });
+  });
+});
+
+describe("categoryToShow", () => {
+  it("shows the category the student clicked", () => {
+    expect(categoryToShow("Math", null, "Logique")).toBe("Math");
+  });
+
+  it("keeps the category the student was in while the search field is empty", () => {
+    expect(categoryToShow("Recherche", "", "Logique")).toBe("Logique");
+  });
+
+  it("shows the search results from the first letter", () => {
+    expect(categoryToShow("Recherche", "s", "Logique")).toBe("Recherche");
+  });
+
+  it("shows the search when no category was opened before", () => {
+    expect(categoryToShow("Recherche", "", "")).toBe("Recherche");
   });
 });

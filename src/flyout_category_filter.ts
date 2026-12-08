@@ -104,3 +104,23 @@ export function resolveFlyoutDefinition<T extends FlyoutContentItem>(
   }
   return [...contents];
 }
+
+/**
+ * Category the flyout shows. searchQuery is null unless the search category is selected.
+ * Clicking the search field used to swap the blocks for a near-empty "type to search" panel:
+ * children read little and lose their place. Until the first letter (and again after Escape),
+ * the flyout keeps the category they were in.
+ */
+export function categoryToShow(
+  selectedName: string,
+  searchQuery: string | null,
+  lastCategoryName: string,
+): string {
+  if (searchQuery === null) {
+    return selectedName;
+  }
+  if (searchQuery === "" && lastCategoryName !== "") {
+    return lastCategoryName;
+  }
+  return selectedName;
+}

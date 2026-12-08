@@ -10,6 +10,7 @@ import {
   UcBlocklyWorkspaceManager,
 } from "µcBlockly/core";
 import { registerToolboxSearchI18n } from "./toolbox_search_rail";
+import { setFlyoutResizeCopy } from "./flyout_width";
 import { changeLanguageToolbox } from "../vendor/ucBlockly/src/language";
 import {
   SHOW_BOARD_CATEGORY,
@@ -218,6 +219,11 @@ const syncToolboxCollapseLabels = (): void => {
   });
 };
 
+const syncFlyoutResizeLabels = (): void => {
+  const copy = getShellCopy(uiLanguage);
+  setFlyoutResizeCopy({ label: copy.flyoutResizeLabel, hint: copy.flyoutResizeHint });
+};
+
 let clearHubHighlight: () => void = () => undefined;
 
 // The message sits above the workspace and changes its height. Blockly 13 does not
@@ -245,6 +251,7 @@ const wireWorkspaceUi = (): void => {
   const flyoutPinned = readFlyoutOpen();
   installToolboxIconRailToggle(workspace);
   syncToolboxCollapseLabels();
+  syncFlyoutResizeLabels();
   resizeWorkspace();
   refreshCode();
   // Après resize / rail : le ContinuousFlyout a tendance à se rouvrir.
@@ -506,6 +513,7 @@ const applyLanguage = (language: UiLanguage): void => {
   applyUcBlocklyLocale(language);
   applyShellStrings(language, codeTarget);
   syncToolboxCollapseLabels();
+  syncFlyoutResizeLabels();
 
   const nextToolbox = buildToolbox(language);
   manager.setLanguage(language);
