@@ -3,6 +3,7 @@
  */
 
 import * as Blockly from "blockly";
+import { setToolboxSearchRailOpen } from "./toolbox_search_rail";
 
 const STORAGE_KEY = "ema.toolboxIconsOnly";
 const TOGGLE_ID = "ema-toolbox-rail-toggle";
@@ -72,6 +73,8 @@ export function applyToolboxIconsOnly(
   iconsOnly: boolean,
 ): void {
   document.documentElement.classList.toggle("ema-toolbox-icons-only", iconsOnly);
+  /* Comme BDuino : fermer le rail search élargi quand on change de mode. */
+  setToolboxSearchRailOpen(false);
   persist(iconsOnly);
   const button = document.getElementById(TOGGLE_ID) as HTMLButtonElement | null;
   if (button) {

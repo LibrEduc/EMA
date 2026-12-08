@@ -25,12 +25,21 @@ npm run dev
 
 `npm install` installe aussi les dépendances de µcBlockly et copie les médias Blockly.
 
+## Copie autonome (autre PC)
+
+```bash
+npm run build:portable
+```
+
+Copier tout le dossier `dist/` (garder `index.html`, `assets/`, `media/`). Sur l’autre machine : **double-clic `index.html`**.
+
 ## Scripts
 
 | Commande            | Rôle                                        |
 | ------------------- | ------------------------------------------- |
 | `npm run dev`       | Serveur de développement Vite               |
-| `npm run build`     | Build production                            |
+| `npm run build`     | Build production (chemins relatifs)         |
+| `npm run build:portable` | Build autonome (double-clic `index.html`) |
 | `npm run typecheck` | Vérification des types TypeScript           |
 | `npm test`          | Tests du générateur MicroPython (Vitest)    |
 | `npm run media`     | Recopie les médias Blockly dans `public/`   |

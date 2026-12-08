@@ -75,6 +75,8 @@ type ShellCopy = {
   restart: string;
   restartConfirm: string;
   flyoutOpen: string;
+  flyoutResizeLabel: string;
+  flyoutResizeHint: string;
   flyoutHint: string;
   settings: string;
   codeArduino: string;
@@ -128,6 +130,8 @@ const SHELL: Record<UiLanguage, ShellCopy> = {
     restart: "Recommencer",
     restartConfirm: "Effacer tous les blocs et recommencer ?",
     flyoutOpen: "Garder les blocs ouverts",
+    flyoutResizeLabel: "Largeur de la liste de blocs",
+    flyoutResizeHint: "Glisser, ou flèches du clavier, pour élargir ou réduire la liste de blocs (double clic : le bloc le plus large en entier)",
     flyoutHint: "Garde la liste des blocs toujours visible à l’écran.",
     settings: "Réglages",
     codeArduino: "Robot (C)",
@@ -182,6 +186,8 @@ const SHELL: Record<UiLanguage, ShellCopy> = {
     restart: "Start over",
     restartConfirm: "Clear all blocks and start over?",
     flyoutOpen: "Keep blocks open",
+    flyoutResizeLabel: "Width of the block list",
+    flyoutResizeHint: "Drag, or use the arrow keys, to widen or narrow the block list (double click: the widest block in full)",
     flyoutHint: "Keep the block list always visible on screen.",
     settings: "Settings",
     codeArduino: "Robot (C)",
@@ -236,6 +242,8 @@ const SHELL: Record<UiLanguage, ShellCopy> = {
     restart: "Empezar de nuevo",
     restartConfirm: "¿Borrar todos los bloques y empezar de nuevo?",
     flyoutOpen: "Mantener bloques abiertos",
+    flyoutResizeLabel: "Ancho de la lista de bloques",
+    flyoutResizeHint: "Arrastra, o usa las flechas, para ensanchar o estrechar la lista de bloques (doble clic: el bloque más ancho entero)",
     flyoutHint: "Mantener la lista de bloques siempre visible.",
     settings: "Ajustes",
     codeArduino: "Robot (C)",
@@ -290,6 +298,8 @@ const SHELL: Record<UiLanguage, ShellCopy> = {
     restart: "البداية من جديد",
     restartConfirm: "مسح كل الكتل والبدء من جديد؟",
     flyoutOpen: "إبقاء الكتل مفتوحة",
+    flyoutResizeLabel: "عرض قائمة الكتل",
+    flyoutResizeHint: "اسحب أو استخدم الأسهم لتوسيع قائمة الكتل أو تضييقها (نقر مزدوج: أعرض كتلة كاملة)",
     flyoutHint: "إبقاء قائمة الكتل مرئية دائمًا.",
     settings: "الإعدادات",
     codeArduino: "روبوت (C)",

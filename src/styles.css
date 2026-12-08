@@ -573,8 +573,7 @@ html.ema-high-contrast .ema-hub-message {
 }
 
 /* Flyout non épinglé : forcer la fermeture (ContinuousFlyout se rouvre sinon). */
-html.ema-flyout-closed .blocklyFlyout,
-html.ema-flyout-closed .emaFlyoutSearch {
+html.ema-flyout-closed .blocklyFlyout {
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -653,9 +652,10 @@ html.ema-flyout-closed .emaFlyoutSearch {
 }
 
 /* Mode icônes : labels hors flux (évite le décalage vertical des pastilles) */
-html.ema-toolbox-icons-only .blocklyToolboxCategoryLabel,
-html.ema-toolbox-icons-only .blocklyTreeLabel,
-html.ema-toolbox-icons-only .emaCategoryLabel {
+/* Every icons-only rule carries :not(.toolbox-search-rail-open): while searching, the rail shows its labels. */
+html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyToolboxCategoryLabel,
+html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .blocklyTreeLabel,
+html.ema-toolbox-icons-only:not(.toolbox-search-rail-open) .emaCategoryLabel {
   position: absolute !important;
   inline-size: 1px !important;
   max-inline-size: 1px !important;
@@ -734,5 +734,50 @@ html.ema-toolbox-icons-only .emaCategoryLabel {
 
   .ema-settings {
     margin-inline-start: 0;
+  }
+}
+
+/* Handle on the flyout edge to choose its width (flyout_width.ts) */
+.emaFlyoutResize {
+  position: absolute;
+  /* Leaves the board's horizontal scrollbar free. */
+  inset-block: 0 16px;
+  inline-size: 16px;
+  /* Whole handle on the board side: half of it under the flyout could not be grabbed. */
+  translate: 0 0;
+  z-index: 15;
+  cursor: col-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.injectionDiv.blocklyRTL > .emaFlyoutResize {
+  translate: -100% 0;
+}
+.emaFlyoutResize[hidden],
+html.ema-flyout-closed .emaFlyoutResize {
+  display: none;
+}
+.emaFlyoutResize::before {
+  content: "";
+  inline-size: 8px;
+  block-size: 4rem;
+  border-radius: 999px;
+  background: #0b6e4f;
+  opacity: 0.75;
+  transition: opacity 0.15s;
+}
+.emaFlyoutResize:hover::before,
+.emaFlyoutResize:focus-visible::before {
+  opacity: 1;
+}
+.emaFlyoutResize:focus-visible {
+  outline: 3px solid var(--ema-focus, #1a73e8);
+  outline-offset: -3px;
+}
+@media (pointer: coarse) {
+  .emaFlyoutResize {
+    inline-size: 44px;
   }
 }
