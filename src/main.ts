@@ -83,6 +83,8 @@ import {
 } from "./toolbox_collapse";
 import { installFlyoutSearchBar } from "./flyout_search";
 import {
+  acceptOpenedWorkspace,
+  chooseWorkspaceOpenMode,
   publishDesktopMenuState,
   subscribeDesktopMenuCommands,
   openDesktopWorkspace,
@@ -90,6 +92,7 @@ import {
   type DesktopMenuCommand,
   type DesktopMenuState,
 } from "./electron_menu";
+import { openWorkspaceTransaction } from "./workspace_open";
 
 const isElectronShell = Boolean(window.emaDesktop);
 document.documentElement.classList.toggle("ema-electron", isElectronShell);
@@ -722,16 +725,33 @@ const handleDesktopMenuCommand = (command: DesktopMenuCommand): void => {
   scheduleDesktopMenuSync();
 };
 
+const getWorkspaceSnapshot = (): { state: object; fingerprint: string } => {
+  const state = Blockly.serialization.workspaces.save(manager.workspace);
+  sanitizeSerializedWorkspaceState(state);
+  return { state, fingerprint: JSON.stringify({ state, language: uiLanguage, codeTarget }) };
+};
+
+let savedWorkspaceFingerprint = getWorkspaceSnapshot().fingerprint;
+
+if (isElectronShell) {
+  window.addEventListener("beforeunload", (event) => {
+    if (getWorkspaceSnapshot().fingerprint !== savedWorkspaceFingerprint) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
+}
+
 const saveWorkspaceFile = async (): Promise<void> => {
   try {
-    const workspaceState = Blockly.serialization.workspaces.save(manager.workspace);
-    sanitizeSerializedWorkspaceState(workspaceState);
+    const snapshot = getWorkspaceSnapshot();
     const contents = JSON.stringify(
-      wrapWorkspaceFilePayload(workspaceState, { language: uiLanguage, codeTarget }),
+      wrapWorkspaceFilePayload(snapshot.state, { language: uiLanguage, codeTarget }),
       null,
       2,
     );
-    await saveDesktopWorkspace(contents, defaultUcBlocklyWorkspaceFilename());
+    const result = await saveDesktopWorkspace(contents, defaultUcBlocklyWorkspaceFilename());
+    if (!result.canceled) savedWorkspaceFingerprint = snapshot.fingerprint;
   } catch (error) {
     console.error("[EMA] save workspace:", error);
     window.alert(getShellMessage("FILE_SAVE_ERROR", uiLanguage));
@@ -762,20 +782,41 @@ const applyLoadedProjectPreferences = (contents: string): void => {
 const openWorkspaceFile = async (): Promise<void> => {
   try {
     const result = await openDesktopWorkspace();
-    if (result.canceled || !result.text) return;
+    if (result.canceled || !result.text || !result.token) return;
     const hasUserBlocks = manager.workspace
       .getAllBlocks(false)
       .some((block) => block.type !== "board_base_setup_loop");
-    const merge = hasUserBlocks && window.confirm(
-      getShellMessage("LOAD_MERGE_CONFIRM", uiLanguage),
-    );
-    const loaded = await manager.workspaceLoadFromJsonTextAsync(
-      result.text,
-      merge,
-      () => refreshCode(),
-    );
+    const mode = hasUserBlocks ? await chooseWorkspaceOpenMode(uiLanguage) : "replace";
+    if (mode === "cancel") return;
+    const merge = mode === "merge";
+    const previousUrl = window.location.href;
+    const previousAutosave = window.sessionStorage.getItem("mainWorkspace_blocks");
+    let loaded = false;
+    try {
+      loaded = await openWorkspaceTransaction(manager.workspace, () =>
+        manager.workspaceLoadFromJsonTextAsync(result.text!, merge, () => refreshCode()),
+        merge,
+      );
+    } finally {
+      if (!loaded) {
+        window.history.replaceState(window.history.state, "", previousUrl);
+        if (previousAutosave === null) {
+          window.sessionStorage.removeItem("mainWorkspace_blocks");
+        } else {
+          window.sessionStorage.setItem("mainWorkspace_blocks", previousAutosave);
+        }
+        refreshCode();
+        resizeWorkspace();
+      }
+    }
     if (!loaded) return;
+    if (merge) {
+      manager.syncToolboxAndPins();
+      manager.workspaceSaveBlocks("mainWorkspace_blocks");
+    }
     applyLoadedProjectPreferences(result.text);
+    await acceptOpenedWorkspace(result.token, !merge);
+    if (!merge) savedWorkspaceFingerprint = getWorkspaceSnapshot().fingerprint;
     refreshCode();
     resizeWorkspace();
     applyFlyoutOpen(readFlyoutOpen());
