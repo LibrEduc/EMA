@@ -7,7 +7,6 @@ import * as Blockly from "blockly";
 import {
   applyUcBlocklyLocale,
   basic_toolbox,
-  getToolboxWithoutBoardCategory,
   defaultUcBlocklyWorkspaceFilename,
   sanitizeSerializedWorkspaceState,
   UcBlocklyWorkspaceManager,
