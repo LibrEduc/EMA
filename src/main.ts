@@ -7,7 +7,10 @@ import * as Blockly from "blockly";
 import {
   applyUcBlocklyLocale,
   basic_toolbox,
+  defaultUcBlocklyWorkspaceFilename,
+  sanitizeSerializedWorkspaceState,
   UcBlocklyWorkspaceManager,
+  wrapWorkspaceFilePayload,
 } from "µcBlockly/core";
 import { registerToolboxSearchI18n } from "../vendor/ucBlockly/src/toolbox_search_i18n";
 import { changeLanguageToolbox } from "../vendor/ucBlockly/src/language";
@@ -53,6 +56,7 @@ import {
   loadUiLanguage,
   saveUiLanguage,
   shareLanguageWithUcBlockly,
+  UI_LANGUAGES,
   type UiLanguage,
 } from "./i18n";
 import {
@@ -63,6 +67,7 @@ import {
 import { registerKeyboardTutorial } from "../vendor/ucBlockly/src/shell_keyboard_tutorial";
 import { registerShortcutsHelp } from "../vendor/ucBlockly/src/shell_shortcuts_help";
 import { resolveWorkspaceToolbarTheme } from "../vendor/ucBlockly/src/host/workspace_toolbar";
+import { getShellMessage } from "../vendor/ucBlockly/src/shell_messages";
 import {
   applyBlocklyTypography,
   applyShellTypography,
@@ -77,6 +82,20 @@ import {
   setToolboxCollapseCopy,
 } from "./toolbox_collapse";
 import { installFlyoutSearchBar } from "./flyout_search";
+import {
+  acceptOpenedWorkspace,
+  chooseWorkspaceOpenMode,
+  publishDesktopMenuState,
+  subscribeDesktopMenuCommands,
+  openDesktopWorkspace,
+  saveDesktopWorkspace,
+  type DesktopMenuCommand,
+  type DesktopMenuState,
+} from "./electron_menu";
+import { openWorkspaceTransaction } from "./workspace_open";
+
+const isElectronShell = Boolean(window.emaDesktop);
+document.documentElement.classList.toggle("ema-electron", isElectronShell);
 
 registerToolboxSearchI18n();
 registerContinuousToolbox();
@@ -427,6 +446,7 @@ restartBtn?.addEventListener("click", () => {
   if (!window.confirm(copy.restartConfirm)) {
     return;
   }
+  saveNeedsNewFile = true;
   const workspace = manager.workspace as Blockly.WorkspaceSvg;
   workspace.clear();
   workspace.clearUndo();
@@ -567,3 +587,298 @@ codeDrawer?.addEventListener("toggle", () => {
 syncCodeDrawerLabel();
 
 window.addEventListener("resize", resizeWorkspace);
+
+const MENU_COPY = {
+  fr: { file: "Fichier", open: "Ouvrir…", save: "Enregistrer", saveAs: "Enregistrer sous…", quit: "Quitter", edit: "Édition", redo: "Refaire", view: "Affichage", code: "Code", settings: "Réglages", codeTarget: "Type de code", accessibility: "Accessibilité", textSize: "Taille du texte", font: "Police", help: "Aide" },
+  en: { file: "File", open: "Open…", save: "Save", saveAs: "Save As…", quit: "Quit", edit: "Edit", redo: "Redo", view: "View", code: "Code", settings: "Settings", codeTarget: "Code type", accessibility: "Accessibility", textSize: "Text size", font: "Font", help: "Help" },
+  es: { file: "Archivo", open: "Abrir…", save: "Guardar", saveAs: "Guardar como…", quit: "Salir", edit: "Editar", redo: "Rehacer", view: "Ver", code: "Código", settings: "Ajustes", codeTarget: "Tipo de código", accessibility: "Accesibilidad", textSize: "Tamaño del texto", font: "Fuente", help: "Ayuda" },
+  ar: { file: "ملف", open: "فتح…", save: "حفظ", saveAs: "حفظ باسم…", quit: "خروج", edit: "تحرير", redo: "إعادة", view: "عرض", code: "الرمز", settings: "الإعدادات", codeTarget: "نوع الرمز", accessibility: "إمكانية الوصول", textSize: "حجم النص", font: "الخط", help: "مساعدة" },
+} satisfies Record<UiLanguage, Record<string, string>>;
+
+const syncDesktopMenu = (): void => {
+  if (!window.emaDesktop) return;
+  const copy = getShellCopy(uiLanguage);
+  const menuCopy = MENU_COPY[uiLanguage];
+  const fontSelect = document.getElementById("ema-font") as HTMLSelectElement | null;
+  if (!fontSelect || !textSizeSlider || !hubSlotSelect) return;
+
+  const labels = {
+    ...menuCopy,
+    undo: copy.undo,
+    restart: copy.restart,
+    codeOpen: copy.codeSummaryShow,
+    codeClosed: copy.codeSummaryHide,
+    flyout: copy.flyoutOpen,
+    language: copy.langLabel,
+    highContrast: copy.highContrast,
+    screenreader: copy.screenreader,
+    shortcuts: copy.shortcutsHelp,
+    tutorial: copy.keyboardTutorial,
+    hubDownload: copy.hubDownload,
+    hubSlot: copy.hubSlotLabel,
+  };
+  const state: DesktopMenuState = {
+    language: uiLanguage,
+    labels,
+    toggles: {
+      codeOpen: codeDrawer?.open ?? false,
+      flyoutOpen: flyoutOpenToggle?.checked ?? true,
+      highContrast: highContrastToggle?.checked ?? false,
+      screenreader: screenreaderToggle?.checked ?? false,
+    },
+    selects: {
+      language: {
+        value: uiLanguage,
+        options: UI_LANGUAGES.map(({ code, label }) => ({ value: code, label })),
+      },
+      codeTarget: {
+        value: codeTarget,
+        options: Array.from(targetRadios, (radio) => ({
+          value: radio.value,
+          label: radio.parentElement?.querySelector("span")?.textContent?.trim() || radio.value,
+        })),
+      },
+      font: {
+        value: uiFont,
+        options: [
+          { value: "system", label: copy.fontSystem },
+          { value: "atkinson", label: copy.fontAtkinson },
+          { value: "lexend", label: copy.fontLexend },
+          { value: "opendyslexic", label: copy.fontOpenDyslexic },
+          { value: "verdana", label: copy.fontVerdana },
+        ],
+      },
+      hubSlot: {
+        value: hubSlotSelect.value,
+        options: Array.from(hubSlotSelect.options, (option) => ({ value: option.value, label: option.text })),
+      },
+      textSize: {
+        value: String(textSizePercent),
+        options: Array.from({ length: 21 }, (_, index) => 100 + index * 5).map((value) => ({
+          value: String(value),
+          label: `${value} %`,
+        })),
+      },
+    },
+  };
+  publishDesktopMenuState(state);
+};
+
+const scheduleDesktopMenuSync = (): void => {
+  requestAnimationFrame(syncDesktopMenu);
+};
+
+const dispatchChange = (element: HTMLInputElement | HTMLSelectElement): void => {
+  element.dispatchEvent(new Event("change", { bubbles: true }));
+};
+
+const runFileCommand = async (command: () => Promise<void>): Promise<void> => {
+  if (fileCommandRunning) return;
+  fileCommandRunning = true;
+  try {
+    await command();
+  } finally {
+    fileCommandRunning = false;
+  }
+};
+
+const handleDesktopMenuCommand = (command: DesktopMenuCommand): void => {
+  if (command.type === "action") {
+    if (command.id === "save") {
+      void runFileCommand(() => saveWorkspaceFile(false));
+    } else if (command.id === "save-as") {
+      void runFileCommand(() => saveWorkspaceFile(true));
+    } else if (command.id === "open") {
+      void runFileCommand(openWorkspaceFile);
+    } else if (command.id === "hub-download") {
+      if (!fileCommandRunning) hubDownloadBtn?.click();
+    } else if (command.id === "redo") {
+      manager.workspace.undo(true);
+      refreshCode();
+    } else if (command.id === "undo") {
+      undoBtn?.click();
+    } else {
+      const buttonId = command.id === "restart"
+        ? "ema-restart"
+        : command.id === "shortcuts"
+          ? "shortcutsHelpButton"
+          : "keyboardTutorialButton";
+      document.getElementById(buttonId)?.click();
+    }
+  } else if (command.type === "toggle") {
+    if (command.id === "toggle-code" && codeDrawer) {
+      codeDrawer.open = command.checked;
+    } else {
+      const control = command.id === "toggle-flyout"
+        ? flyoutOpenToggle
+        : command.id === "toggle-contrast"
+          ? highContrastToggle
+          : screenreaderToggle;
+      if (control && control.checked !== command.checked) {
+        control.checked = command.checked;
+        dispatchChange(control);
+      }
+    }
+  } else if (command.type === "select") {
+    if (command.id === "language" && langSelect && isUiLanguage(command.value)) {
+      langSelect.value = command.value;
+      dispatchChange(langSelect);
+    } else if (command.id === "code-target") {
+      const radio = Array.from(targetRadios).find((item) => item.value === command.value);
+      if (radio) {
+        radio.checked = true;
+        dispatchChange(radio);
+      }
+    } else if (command.id === "font" && isUiFontId(command.value)) {
+      const select = document.getElementById("ema-font") as HTMLSelectElement | null;
+      if (select) {
+        select.value = command.value;
+        dispatchChange(select);
+      }
+    } else if (command.id === "hub-slot" && hubSlotSelect) {
+      const slotExists = Array.from(hubSlotSelect.options).some((option) => option.value === command.value);
+      if (slotExists) {
+        hubSlotSelect.value = command.value;
+        dispatchChange(hubSlotSelect);
+      }
+    } else if (command.id === "text-size" && textSizeSlider) {
+      const value = Number(command.value);
+      if (value >= 100 && value <= 200 && value % 5 === 0) {
+        textSizeSlider.value = String(value);
+        textSizeSlider.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+  }
+  scheduleDesktopMenuSync();
+};
+
+const getWorkspaceSnapshot = (): { state: object; fingerprint: string } => {
+  const state = Blockly.serialization.workspaces.save(manager.workspace);
+  sanitizeSerializedWorkspaceState(state);
+  return { state, fingerprint: JSON.stringify({ state, language: uiLanguage, codeTarget }) };
+};
+
+let savedWorkspaceFingerprint = getWorkspaceSnapshot().fingerprint;
+// After Restart the open file belongs to the old project.
+let saveNeedsNewFile = false;
+// Save and Hub download are ignored during an open: they would use the old or half-loaded project.
+let fileCommandRunning = false;
+
+if (isElectronShell) {
+  window.addEventListener("beforeunload", (event) => {
+    if (getWorkspaceSnapshot().fingerprint !== savedWorkspaceFingerprint) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
+}
+
+const saveWorkspaceFile = async (saveAs: boolean): Promise<void> => {
+  try {
+    const snapshot = getWorkspaceSnapshot();
+    const contents = JSON.stringify(
+      wrapWorkspaceFilePayload(snapshot.state, { language: uiLanguage, codeTarget }),
+      null,
+      2,
+    );
+    const result = await saveDesktopWorkspace(
+      contents,
+      defaultUcBlocklyWorkspaceFilename(),
+      saveAs || saveNeedsNewFile,
+    );
+    if (!result.canceled) {
+      savedWorkspaceFingerprint = snapshot.fingerprint;
+      saveNeedsNewFile = false;
+    }
+  } catch (error) {
+    console.error("[EMA] save workspace:", error);
+    window.alert(getShellMessage("FILE_SAVE_ERROR", uiLanguage));
+  }
+};
+
+const applyLoadedProjectPreferences = (contents: string): void => {
+  const parsed = JSON.parse(contents) as {
+    language?: unknown;
+    codeTarget?: unknown;
+    urlParams?: Record<string, unknown>;
+  };
+  const loadedLanguage = parsed.language ?? parsed.urlParams?.lang;
+  if (typeof loadedLanguage === "string" && isUiLanguage(loadedLanguage) && loadedLanguage !== uiLanguage) {
+    applyLanguage(loadedLanguage);
+  }
+  const loadedCodeTarget = parsed.codeTarget ?? parsed.urlParams?.codeTarget;
+  if (loadedCodeTarget === "arduino" || loadedCodeTarget === "micropython") {
+    codeTarget = loadedCodeTarget;
+    saveCodeTarget(codeTarget);
+    for (const radio of targetRadios) {
+      radio.checked = radio.value === codeTarget;
+    }
+    applyShellStrings(uiLanguage, codeTarget);
+  }
+};
+
+const openWorkspaceFile = async (): Promise<void> => {
+  try {
+    const result = await openDesktopWorkspace();
+    if (result.canceled) return;
+    if (!result.text?.trim() || !result.token) {
+      window.alert(getShellMessage("FILE_INVALID_FORMAT", uiLanguage));
+      return;
+    }
+    const hasUserBlocks = manager.workspace
+      .getAllBlocks(false)
+      .some((block) => block.type !== "board_base_setup_loop");
+    const mode = hasUserBlocks ? await chooseWorkspaceOpenMode(uiLanguage) : "replace";
+    if (mode === "cancel") return;
+    const merge = mode === "merge";
+    const previousUrl = window.location.href;
+    const previousAutosave = window.sessionStorage.getItem("mainWorkspace_blocks");
+    let loaded = false;
+    try {
+      loaded = await openWorkspaceTransaction(manager.workspace, () =>
+        manager.workspaceLoadFromJsonTextAsync(result.text!, merge, () => refreshCode()),
+        merge,
+      );
+    } finally {
+      if (!loaded) {
+        window.history.replaceState(window.history.state, "", previousUrl);
+        if (previousAutosave === null) {
+          window.sessionStorage.removeItem("mainWorkspace_blocks");
+        } else {
+          window.sessionStorage.setItem("mainWorkspace_blocks", previousAutosave);
+        }
+        refreshCode();
+        resizeWorkspace();
+      }
+    }
+    if (!loaded) return;
+    if (merge) {
+      manager.syncToolboxAndPins();
+      manager.workspaceSaveBlocks("mainWorkspace_blocks");
+    }
+    applyLoadedProjectPreferences(result.text);
+    await acceptOpenedWorkspace(result.token, !merge);
+    if (!merge) savedWorkspaceFingerprint = getWorkspaceSnapshot().fingerprint;
+    saveNeedsNewFile = false;
+    refreshCode();
+    resizeWorkspace();
+    applyFlyoutOpen(readFlyoutOpen());
+  } catch (error) {
+    console.error("[EMA] open workspace:", error);
+    window.alert(getShellMessage("FILE_READ_ERROR", uiLanguage));
+  }
+};
+
+subscribeDesktopMenuCommands(handleDesktopMenuCommand);
+document.addEventListener("change", scheduleDesktopMenuSync);
+document.addEventListener("input", scheduleDesktopMenuSync);
+codeDrawer?.addEventListener("toggle", scheduleDesktopMenuSync);
+const shellHeader = document.querySelector(".ema-header");
+if (shellHeader) {
+  new MutationObserver(scheduleDesktopMenuSync).observe(shellHeader, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+  });
+}
+syncDesktopMenu();
