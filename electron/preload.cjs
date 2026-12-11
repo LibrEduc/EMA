@@ -10,5 +10,6 @@ contextBridge.exposeInMainWorld("emaDesktop", Object.freeze({
   openWorkspace: () => ipcRenderer.invoke("ema:workspace-open"),
   chooseWorkspaceOpenMode: (language) => ipcRenderer.invoke("ema:workspace-open-mode", language),
   acceptOpenedWorkspace: (token, replace) => ipcRenderer.invoke("ema:workspace-open-accept", token, replace),
-  saveWorkspace: (contents, fileName) => ipcRenderer.invoke("ema:workspace-save", { contents, fileName }),
+  saveWorkspace: (contents, fileName, saveAs) =>
+    ipcRenderer.invoke("ema:workspace-save", { contents, fileName, saveAs }),
 }));

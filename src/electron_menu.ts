@@ -10,9 +10,9 @@ export type DesktopMenuState = {
 };
 
 export type DesktopMenuCommand =
-  | { type: "action"; id: "open" | "save" | "undo" | "redo" | "restart" | "shortcuts" | "tutorial" }
+  | { type: "action"; id: "open" | "save" | "save-as" | "hub-download" | "undo" | "redo" | "restart" | "shortcuts" | "tutorial" }
   | { type: "toggle"; id: "toggle-code" | "toggle-flyout" | "toggle-contrast" | "toggle-screenreader"; checked: boolean }
-  | { type: "select"; id: "language" | "code-target" | "font" | "text-size"; value: string };
+  | { type: "select"; id: "language" | "code-target" | "font" | "text-size" | "hub-slot"; value: string };
 
 type DesktopHost = {
   updateMenu: (state: DesktopMenuState) => void;
@@ -20,7 +20,7 @@ type DesktopHost = {
   openWorkspace: () => Promise<{ canceled: boolean; text?: string; token?: string }>;
   chooseWorkspaceOpenMode: (language: DesktopUiLanguage) => Promise<"merge" | "replace" | "cancel">;
   acceptOpenedWorkspace: (token: string, replace: boolean) => Promise<void>;
-  saveWorkspace: (contents: string, fileName: string) => Promise<{ canceled: boolean }>;
+  saveWorkspace: (contents: string, fileName: string, saveAs: boolean) => Promise<{ canceled: boolean }>;
 };
 
 declare global {
@@ -46,5 +46,9 @@ export const chooseWorkspaceOpenMode = (language: DesktopUiLanguage): Promise<"m
 export const acceptOpenedWorkspace = (token: string, replace: boolean): Promise<void> =>
   window.emaDesktop?.acceptOpenedWorkspace(token, replace) ?? Promise.resolve();
 
-export const saveDesktopWorkspace = (contents: string, fileName: string): Promise<{ canceled: boolean }> =>
-  window.emaDesktop?.saveWorkspace(contents, fileName) ?? Promise.resolve({ canceled: true });
+export const saveDesktopWorkspace = (
+  contents: string,
+  fileName: string,
+  saveAs: boolean,
+): Promise<{ canceled: boolean }> =>
+  window.emaDesktop?.saveWorkspace(contents, fileName, saveAs) ?? Promise.resolve({ canceled: true });

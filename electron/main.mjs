@@ -101,7 +101,7 @@ ipcMain.handle("ema:workspace-open-accept", (event, token, replace) => {
 ipcMain.handle("ema:workspace-save", async (event, request) => {
   const contents = request?.contents;
   const requestedName = request?.fileName;
-  if (!isTrustedRenderer(event) || typeof contents !== "string" ||
+  if (!isTrustedRenderer(event) || typeof contents !== "string" || typeof request?.saveAs !== "boolean" ||
       Buffer.byteLength(contents, "utf8") > WORKSPACE_MAX_BYTES) {
     throw new Error("Invalid workspace save request.");
   }
@@ -115,7 +115,7 @@ ipcMain.handle("ema:workspace-save", async (event, request) => {
     requestedName === path.basename(requestedName) && requestedName.length <= 160
     ? requestedName
     : defaultName;
-  let filePath = currentWorkspacePath;
+  let filePath = request.saveAs ? undefined : currentWorkspacePath;
   if (!filePath) {
     const result = await dialog.showSaveDialog(mainWindow, {
       defaultPath,
@@ -124,7 +124,13 @@ ipcMain.handle("ema:workspace-save", async (event, request) => {
     if (result.canceled || !result.filePath) return { canceled: true };
     filePath = result.filePath;
   }
-  await writeFile(filePath, contents, { encoding: "utf8", flag: "w" });
+  try {
+    await writeFile(filePath, contents, { encoding: "utf8", flag: "w" });
+  } catch (error) {
+    // Forget the path so the next Save asks where to write.
+    currentWorkspacePath = undefined;
+    throw error;
+  }
   currentWorkspacePath = filePath;
   return { canceled: false };
 });

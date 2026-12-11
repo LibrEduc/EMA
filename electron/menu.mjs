@@ -1,12 +1,12 @@
 const LANGUAGES = ["fr", "en", "es", "ar"];
 const MENU_LABEL_KEYS = [
-  "file", "open", "save", "quit", "edit", "undo", "redo", "restart", "view", "code",
-  "codeOpen", "codeClosed", "flyout", "settings", "language", "codeTarget",
+  "file", "open", "save", "saveAs", "hubDownload", "hubSlot", "quit", "edit", "undo", "redo", "restart",
+  "view", "code", "codeOpen", "codeClosed", "flyout", "settings", "language", "codeTarget",
   "accessibility", "highContrast", "screenreader", "textSize", "font", "help",
   "shortcuts", "tutorial",
 ];
 const TOGGLE_KEYS = ["codeOpen", "flyoutOpen", "highContrast", "screenreader"];
-const SELECT_KEYS = ["language", "codeTarget", "font", "textSize"];
+const SELECT_KEYS = ["language", "codeTarget", "font", "textSize", "hubSlot"];
 
 const isText = (value) => typeof value === "string" && value.length > 0 && value.length <= 120;
 const isOptions = (options) => Array.isArray(options) && options.length > 0 && options.length <= 25 &&
@@ -56,6 +56,10 @@ export function buildMenuTemplate(state, sendCommand, platform = process.platfor
       submenu: [
         action("open", labels.open, "CmdOrCtrl+O"),
         action("save", labels.save, "CmdOrCtrl+S"),
+        action("save-as", labels.saveAs, "CmdOrCtrl+Shift+S"),
+        { type: "separator" },
+        action("hub-download", labels.hubDownload),
+        select("hub-slot", labels.hubSlot, selects.hubSlot.value, selects.hubSlot.options),
         { type: "separator" },
         ...(platform === "darwin" ? [] : [{ label: labels.quit, role: "quit" }]),
       ],
@@ -113,14 +117,14 @@ export function buildMenuTemplate(state, sendCommand, platform = process.platfor
 export function isMenuCommand(command) {
   if (!command || typeof command !== "object") return false;
   if (command.type === "action") {
-    return ["open", "save", "undo", "redo", "restart", "shortcuts", "tutorial"].includes(command.id);
+    return ["open", "save", "save-as", "hub-download", "undo", "redo", "restart", "shortcuts", "tutorial"].includes(command.id);
   }
   if (command.type === "toggle") {
     return ["toggle-code", "toggle-flyout", "toggle-contrast", "toggle-screenreader"].includes(command.id) &&
       typeof command.checked === "boolean";
   }
   if (command.type === "select") {
-    return ["language", "code-target", "font", "text-size"].includes(command.id) && isText(command.value);
+    return ["language", "code-target", "font", "text-size", "hub-slot"].includes(command.id) && isText(command.value);
   }
   return false;
 }

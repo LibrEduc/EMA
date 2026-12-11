@@ -39,7 +39,7 @@ npm run dev
 | `npm test`          | Tests MicroPython (Vitest) et menus Electron |
 | `npm run media`     | Recopie les médias Blockly dans `public/`   |
 
-L’application Electron reprend les actions disponibles dans la coquille EMA : annulation/rétablissement, redémarrage, ouverture/enregistrement des espaces Blockly `.µcb`/JSON (`Ctrl/Cmd+O`, `Ctrl/Cmd+S`), cible de code, langue, affichage et accessibilité. Le bandeau web est masqué dans la fenêtre Electron ; les mêmes réglages restent dans le menu natif.
+L’application Electron reprend les actions disponibles dans la coquille EMA : annulation/rétablissement, redémarrage, ouverture/enregistrement des espaces Blockly `.µcb`/JSON (`Ctrl/Cmd+O`, `Ctrl/Cmd+S`, `Ctrl/Cmd+Maj+S` pour Enregistrer sous), téléchargement du programme pour le Hub depuis le menu Fichier, cible de code, langue, affichage et accessibilité. Le bandeau web est masqué dans la fenêtre Electron ; les mêmes réglages restent dans le menu natif.
 
 ## GitHub Pages
 

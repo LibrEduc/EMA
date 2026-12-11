@@ -5,12 +5,12 @@ import { buildMenuTemplate, isMenuCommand, isMenuState } from "../electron/menu.
 const makeState = () => ({
   language: "fr",
   labels: Object.fromEntries([
-    "file", "open", "save", "quit", "edit", "undo", "redo", "restart", "view", "code", "codeOpen",
+    "file", "open", "save", "saveAs", "hubDownload", "hubSlot", "quit", "edit", "undo", "redo", "restart", "view", "code", "codeOpen",
     "codeClosed", "flyout", "settings", "language", "codeTarget", "accessibility",
     "highContrast", "screenreader", "textSize", "font", "help", "shortcuts", "tutorial",
   ].map((key) => [key, key])),
   toggles: { codeOpen: false, flyoutOpen: true, highContrast: false, screenreader: false },
-  selects: Object.fromEntries(["language", "codeTarget", "font", "textSize"].map((key) => [key, {
+  selects: Object.fromEntries(["language", "codeTarget", "font", "textSize", "hubSlot"].map((key) => [key, {
     value: "selected",
     options: [{ value: "selected", label: "Choice" }, { value: "other", label: "Other" }],
   }])),
@@ -36,10 +36,59 @@ describe("Electron menu model", () => {
       { type: "toggle", id: "toggle-code", checked: true },
       { type: "select", id: "language", value: "selected" },
     ]);
-    assert.equal(template[0].submenu[3].role, "quit");
+    assert.equal(template[0].submenu[7].role, "quit");
     assert.equal(template[0].submenu[0].accelerator, "CmdOrCtrl+O");
     assert.equal(template[0].submenu[1].accelerator, "CmdOrCtrl+S");
     assert.equal(buildMenuTemplate(makeState(), () => {}, "darwin")[0].label, "EMA");
+  });
+
+  it("File menu offers Save (Ctrl+S) and Save As (Ctrl+Shift+S)", () => {
+    const commands = [];
+    const fileMenu = buildMenuTemplate(makeState(), (command) => commands.push(command), "win32")[0].submenu;
+    assert.equal(fileMenu[1].label, "save");
+    assert.equal(fileMenu[1].accelerator, "CmdOrCtrl+S");
+    assert.equal(fileMenu[2].label, "saveAs");
+    assert.equal(fileMenu[2].accelerator, "CmdOrCtrl+Shift+S");
+    fileMenu[1].click();
+    fileMenu[2].click();
+    assert.deepEqual(commands, [
+      { type: "action", id: "save" },
+      { type: "action", id: "save-as" },
+    ]);
+  });
+
+  it("File menu offers the Hub download and the program slot", () => {
+    const commands = [];
+    const fileMenu = buildMenuTemplate(makeState(), (command) => commands.push(command), "win32")[0].submenu;
+    assert.equal(fileMenu[4].label, "hubDownload");
+    fileMenu[4].click();
+    const otherSlot = fileMenu[5].submenu[1];
+    assert.equal(fileMenu[5].label, "hubSlot");
+    assert.equal(otherSlot.type, "radio");
+    otherSlot.click();
+    assert.deepEqual(commands, [
+      { type: "action", id: "hub-download" },
+      { type: "select", id: "hub-slot", value: "other" },
+    ]);
+  });
+
+  it("rejects a menu state without the Hub slot select", () => {
+    const withoutSlot = makeState();
+    delete withoutSlot.selects.hubSlot;
+    assert.equal(isMenuState(withoutSlot), false);
+  });
+
+  it("rejects a menu state without the Save As label", () => {
+    const withoutSaveAs = makeState();
+    delete withoutSaveAs.labels.saveAs;
+    assert.equal(isMenuState(withoutSaveAs), false);
+  });
+
+  it("accepts save-as, hub-download and hub-slot commands", () => {
+    assert.equal(isMenuCommand({ type: "action", id: "save-as" }), true);
+    assert.equal(isMenuCommand({ type: "action", id: "hub-download" }), true);
+    assert.equal(isMenuCommand({ type: "select", id: "hub-slot", value: "7" }), true);
+    assert.equal(isMenuCommand({ type: "select", id: "hub-slot" }), false);
   });
 
   it("accepts only known command ids and payloads", () => {

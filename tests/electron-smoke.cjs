@@ -1,11 +1,13 @@
 const assert = require("node:assert/strict");
-const { existsSync, mkdtempSync, readFileSync, writeFileSync } = require("node:fs");
+const { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, Menu } = require("electron");
+const { app, BrowserWindow, dialog, Menu, session } = require("electron");
 
 const userData = mkdtempSync(path.join(tmpdir(), "ema-electron-smoke-"));
 const workspaceFilePath = path.join(userData, "workspace-roundtrip.µcb");
+let saveDialogPath = workspaceFilePath;
+let openDialogGate;
 let openDialogCalls = 0;
 let saveDialogCalls = 0;
 let openMode = 0;
@@ -14,10 +16,11 @@ let closePromptCalls = 0;
 app.setPath("userData", userData);
 dialog.showSaveDialog = async () => {
   saveDialogCalls += 1;
-  return { canceled: false, filePath: workspaceFilePath };
+  return { canceled: false, filePath: saveDialogPath };
 };
 dialog.showOpenDialog = async () => {
   openDialogCalls += 1;
+  if (openDialogGate) return openDialogGate;
   return { canceled: false, filePaths: [workspaceFilePath] };
 };
 dialog.showMessageBox = async () => {
@@ -48,6 +51,12 @@ const findItem = (menu, label) => {
   return undefined;
 };
 
+const clickMenuItem = (window, label) => {
+  const item = findItem(Menu.getApplicationMenu(), label);
+  assert.ok(item, `Menu item "${label}" is missing`);
+  item.click(undefined, window, {});
+};
+
 (async () => {
   await import("../electron/main.mjs");
   await app.whenReady();
@@ -62,6 +71,12 @@ const findItem = (menu, label) => {
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".ema-header")).display'), "none");
   assert.ok(findItem(Menu.getApplicationMenu(), "Ouvrir…"), "Open workspace command missing from File menu");
   assert.ok(findItem(Menu.getApplicationMenu(), "Enregistrer"), "Save workspace command missing from File menu");
+  assert.ok(findItem(Menu.getApplicationMenu(), "Enregistrer sous…"), "Save As command missing from File menu");
+  assert.ok(findItem(Menu.getApplicationMenu(), "Télécharger pour le Hub"), "Hub download command missing from File menu");
+  await evaluate('window.confirm = () => true; window.alert = (message) => { window.lastAlert = message; }; void 0');
+  session.defaultSession.on("will-download", (_event, item) => {
+    item.setSavePath(path.join(userData, item.getFilename()));
+  });
 
   const languageOption = await evaluate(`(() => {
     const option = Array.from(document.querySelectorAll("#ema-lang option")).find(item => item.value === "fr");
@@ -140,15 +155,17 @@ const findItem = (menu, label) => {
     block => block.getAttribute("data-id")
   ).sort()`);
   assert.ok(originalBlocks.length > 0, "Workspace should contain blocks before a failed open");
+  const resetAlert = () => evaluate("window.lastAlert = undefined; void 0");
+  const readAlert = () => evaluate("window.lastAlert");
   const originalAutosave = await evaluate('sessionStorage.getItem("mainWorkspace_blocks")');
-  await evaluate('window.alert = () => { window.loadAlert = true; }; void 0');
   writeFileSync(workspaceFilePath, JSON.stringify({
     workspace: { blocks: { languageVersion: 0, blocks: [{ type: "unknown_block" }] } },
     urlParams: { lang: "en" },
   }));
   openMode = 2;
+  await resetAlert();
   findItem(Menu.getApplicationMenu(), "Ouvrir…").click(undefined, window, {});
-  await waitUntil(() => evaluate('window.loadAlert === true'), "Invalid workspace did not report an error");
+  await waitUntil(async () => (await readAlert()) === "Erreur lors du chargement du fichier", "Invalid workspace did not report an error");
   await waitUntil(async () => {
     const blocks = await evaluate(`Array.from(
       document.querySelectorAll("#ema-workspace g.blocklyDraggable"),
@@ -165,6 +182,104 @@ const findItem = (menu, label) => {
   window.close();
   await waitUntil(() => closePromptCalls === 1, "Closing with unsaved changes did not warn the user");
   assert.equal(window.isDestroyed(), false, "Canceling the close warning should keep the window open");
+
+  // Save As, failed writes and Restart: the next Save must ask for a file again.
+  const secondFilePath = path.join(userData, "second.µcb");
+  const afterRestartFilePath = path.join(userData, "after-restart.µcb");
+  clickMenuItem(window, "Enregistrer");
+  await waitUntil(() => saveDialogCalls === 2, "Save after a merge should ask for a file");
+  saveDialogPath = secondFilePath;
+  clickMenuItem(window, "Enregistrer sous…");
+  await waitUntil(() => saveDialogCalls === 3 && existsSync(secondFilePath), "Save As did not ask for a file");
+
+  // Root can write to a read-only file, so this step needs a normal user.
+  assert.notEqual(process.getuid?.(), 0, "The failed-write check cannot run as root");
+  await resetAlert();
+  chmodSync(secondFilePath, 0o444);
+  clickMenuItem(window, "Enregistrer");
+  await waitUntil(async () => (await readAlert()) === "Erreur lors de la sauvegarde du fichier", "Failed write did not alert");
+  assert.equal(saveDialogCalls, 3, "A failed write should not open a dialog by itself");
+  chmodSync(secondFilePath, 0o644);
+  clickMenuItem(window, "Enregistrer");
+  await waitUntil(() => saveDialogCalls === 4, "Save after a failed write should ask for a file again");
+
+  assert.equal(await evaluate(`Boolean(document.querySelector('[data-id="${markerId}"]'))`), true);
+  saveDialogPath = afterRestartFilePath;
+  clickMenuItem(window, "Recommencer");
+  await waitUntil(() => evaluate(`!document.querySelector('[data-id="${markerId}"]')`), "Restart did not clear the blocks");
+  clickMenuItem(window, "Enregistrer");
+  await waitUntil(() => saveDialogCalls === 5 && existsSync(afterRestartFilePath), "Save after Restart should ask for a file");
+  assert.ok(!readFileSync(afterRestartFilePath, "utf8").includes(markerId), "Save after Restart wrote the old project");
+  assert.ok(readFileSync(secondFilePath, "utf8").includes(markerId), "Save after Restart overwrote the old file");
+
+  // Hub: program slot and download from the File menu.
+  clickMenuItem(window, "prog_7.py");
+  await waitUntil(() => evaluate('document.getElementById("ema-hub-slot").value === "7"'), "Hub slot menu did not update the renderer");
+  clickMenuItem(window, "Télécharger pour le Hub");
+  await waitUntil(
+    () => evaluate('document.getElementById("ema-hub-message").textContent.includes("le programme est vide")'),
+    "Hub download of an empty program did not explain the problem",
+  );
+  const loopWithDelay = {
+    type: "board_base_setup_loop", id: "ema-hub-program", x: 20, y: 20,
+    inputs: { LOOP: { block: { type: "board_base_time_delay", inputs: {
+      DELAY_TIME: { block: { type: "math_number", fields: { NUM: 5 } } },
+    } } } },
+  };
+  const hubProject = JSON.parse(readFileSync(afterRestartFilePath, "utf8"));
+  hubProject.workspace.blocks.blocks = [loopWithDelay];
+  writeFileSync(workspaceFilePath, JSON.stringify(hubProject));
+  clickMenuItem(window, "Ouvrir…");
+  await waitUntil(() => evaluate(`Boolean(document.querySelector('[data-id="ema-hub-program"]')) &&
+    !document.documentElement.hasAttribute("data-ucb-shell-busy-depth")`), "Hub test program did not load");
+  clickMenuItem(window, "Télécharger pour le Hub");
+  const hubFilePath = path.join(userData, "prog_7.py");
+  await waitUntil(() => existsSync(hubFilePath), "Hub download did not write prog_7.py");
+  assert.ok(readFileSync(hubFilePath, "utf8").includes("# --- loop ---"), "prog_7.py has no loop section");
+
+  // Empty or blank files are reported as invalid.
+  for (const blankContents of ["", "  \n"]) {
+    await resetAlert();
+    writeFileSync(workspaceFilePath, blankContents);
+    clickMenuItem(window, "Ouvrir…");
+    await waitUntil(async () => (await readAlert()) === "Format de fichier invalide", "Blank file was not reported as invalid");
+  }
+
+  // A save or a Hub download during an open would use the old or half-loaded project.
+  const duringOpenFilePath = path.join(userData, "during-open.µcb");
+  // The open reads a blank file, so its end shows up as the invalid-format alert.
+  const blankFilePath = path.join(userData, "blank.µcb");
+  writeFileSync(blankFilePath, "");
+  writeFileSync(workspaceFilePath, "");
+  clickMenuItem(window, "prog_8.py");
+  await waitUntil(() => evaluate('document.getElementById("ema-hub-slot").value === "8"'), "Hub slot 8 was not selected");
+  const saveCallsBefore = saveDialogCalls;
+  const openCallsBefore = openDialogCalls;
+  let finishOpenDialog;
+  openDialogGate = new Promise((resolve) => { finishOpenDialog = () => resolve({ canceled: false, filePaths: [blankFilePath] }); });
+  clickMenuItem(window, "Ouvrir…");
+  await waitUntil(() => openDialogCalls === openCallsBefore + 1, "Open dialog did not start");
+  saveDialogPath = duringOpenFilePath;
+  clickMenuItem(window, "Enregistrer sous…");
+  clickMenuItem(window, "Enregistrer");
+  clickMenuItem(window, "Télécharger pour le Hub");
+  await evaluate("new Promise((resolve) => requestAnimationFrame(() => resolve()))");
+  await resetAlert();
+  finishOpenDialog();
+  openDialogGate = undefined;
+  await waitUntil(async () => (await readAlert()) === "Format de fichier invalide", "The suspended open did not end");
+  assert.equal(saveDialogCalls, saveCallsBefore, "Save or Save As ran while an open was in progress");
+  assert.equal(readFileSync(workspaceFilePath, "utf8"), "", "Save rewrote the old file while an open was in progress");
+  clickMenuItem(window, "prog_9.py");
+  await waitUntil(() => evaluate('document.getElementById("ema-hub-slot").value === "9"'), "Hub slot 9 was not selected");
+  clickMenuItem(window, "Télécharger pour le Hub");
+  await waitUntil(() => existsSync(path.join(userData, "prog_9.py")), "Hub download did not work again after the open ended");
+  assert.ok(!existsSync(path.join(userData, "prog_8.py")), "Hub download ran while an open was in progress");
+  const afterOpenFilePath = path.join(userData, "after-open.µcb");
+  saveDialogPath = afterOpenFilePath;
+  clickMenuItem(window, "Enregistrer sous…");
+  await waitUntil(() => existsSync(afterOpenFilePath), "Save As did not work again after the open ended");
+  assert.ok(!existsSync(duringOpenFilePath), "Save As ran while an open was in progress");
 
   console.log("Electron startup, menu sync, language, target, code drawer and file round-trip: OK");
   app.exit(0);

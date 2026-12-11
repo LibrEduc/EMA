@@ -446,6 +446,7 @@ restartBtn?.addEventListener("click", () => {
   if (!window.confirm(copy.restartConfirm)) {
     return;
   }
+  saveNeedsNewFile = true;
   const workspace = manager.workspace as Blockly.WorkspaceSvg;
   workspace.clear();
   workspace.clearUndo();
@@ -588,10 +589,10 @@ syncCodeDrawerLabel();
 window.addEventListener("resize", resizeWorkspace);
 
 const MENU_COPY = {
-  fr: { file: "Fichier", open: "Ouvrir…", save: "Enregistrer", quit: "Quitter", edit: "Édition", redo: "Refaire", view: "Affichage", code: "Code", settings: "Réglages", codeTarget: "Type de code", accessibility: "Accessibilité", textSize: "Taille du texte", font: "Police", help: "Aide" },
-  en: { file: "File", open: "Open…", save: "Save As…", quit: "Quit", edit: "Edit", redo: "Redo", view: "View", code: "Code", settings: "Settings", codeTarget: "Code type", accessibility: "Accessibility", textSize: "Text size", font: "Font", help: "Help" },
-  es: { file: "Archivo", open: "Abrir…", save: "Guardar como…", quit: "Salir", edit: "Editar", redo: "Rehacer", view: "Ver", code: "Código", settings: "Ajustes", codeTarget: "Tipo de código", accessibility: "Accesibilidad", textSize: "Tamaño del texto", font: "Fuente", help: "Ayuda" },
-  ar: { file: "ملف", open: "فتح…", save: "حفظ باسم…", quit: "خروج", edit: "تحرير", redo: "إعادة", view: "عرض", code: "الرمز", settings: "الإعدادات", codeTarget: "نوع الرمز", accessibility: "إمكانية الوصول", textSize: "حجم النص", font: "الخط", help: "مساعدة" },
+  fr: { file: "Fichier", open: "Ouvrir…", save: "Enregistrer", saveAs: "Enregistrer sous…", quit: "Quitter", edit: "Édition", redo: "Refaire", view: "Affichage", code: "Code", settings: "Réglages", codeTarget: "Type de code", accessibility: "Accessibilité", textSize: "Taille du texte", font: "Police", help: "Aide" },
+  en: { file: "File", open: "Open…", save: "Save", saveAs: "Save As…", quit: "Quit", edit: "Edit", redo: "Redo", view: "View", code: "Code", settings: "Settings", codeTarget: "Code type", accessibility: "Accessibility", textSize: "Text size", font: "Font", help: "Help" },
+  es: { file: "Archivo", open: "Abrir…", save: "Guardar", saveAs: "Guardar como…", quit: "Salir", edit: "Editar", redo: "Rehacer", view: "Ver", code: "Código", settings: "Ajustes", codeTarget: "Tipo de código", accessibility: "Accesibilidad", textSize: "Tamaño del texto", font: "Fuente", help: "Ayuda" },
+  ar: { file: "ملف", open: "فتح…", save: "حفظ", saveAs: "حفظ باسم…", quit: "خروج", edit: "تحرير", redo: "إعادة", view: "عرض", code: "الرمز", settings: "الإعدادات", codeTarget: "نوع الرمز", accessibility: "إمكانية الوصول", textSize: "حجم النص", font: "الخط", help: "مساعدة" },
 } satisfies Record<UiLanguage, Record<string, string>>;
 
 const syncDesktopMenu = (): void => {
@@ -599,7 +600,7 @@ const syncDesktopMenu = (): void => {
   const copy = getShellCopy(uiLanguage);
   const menuCopy = MENU_COPY[uiLanguage];
   const fontSelect = document.getElementById("ema-font") as HTMLSelectElement | null;
-  if (!fontSelect || !textSizeSlider) return;
+  if (!fontSelect || !textSizeSlider || !hubSlotSelect) return;
 
   const labels = {
     ...menuCopy,
@@ -613,6 +614,8 @@ const syncDesktopMenu = (): void => {
     screenreader: copy.screenreader,
     shortcuts: copy.shortcutsHelp,
     tutorial: copy.keyboardTutorial,
+    hubDownload: copy.hubDownload,
+    hubSlot: copy.hubSlotLabel,
   };
   const state: DesktopMenuState = {
     language: uiLanguage,
@@ -645,6 +648,10 @@ const syncDesktopMenu = (): void => {
           { value: "verdana", label: copy.fontVerdana },
         ],
       },
+      hubSlot: {
+        value: hubSlotSelect.value,
+        options: Array.from(hubSlotSelect.options, (option) => ({ value: option.value, label: option.text })),
+      },
       textSize: {
         value: String(textSizePercent),
         options: Array.from({ length: 21 }, (_, index) => 100 + index * 5).map((value) => ({
@@ -665,12 +672,26 @@ const dispatchChange = (element: HTMLInputElement | HTMLSelectElement): void => 
   element.dispatchEvent(new Event("change", { bubbles: true }));
 };
 
+const runFileCommand = async (command: () => Promise<void>): Promise<void> => {
+  if (fileCommandRunning) return;
+  fileCommandRunning = true;
+  try {
+    await command();
+  } finally {
+    fileCommandRunning = false;
+  }
+};
+
 const handleDesktopMenuCommand = (command: DesktopMenuCommand): void => {
   if (command.type === "action") {
     if (command.id === "save") {
-      void saveWorkspaceFile();
+      void runFileCommand(() => saveWorkspaceFile(false));
+    } else if (command.id === "save-as") {
+      void runFileCommand(() => saveWorkspaceFile(true));
     } else if (command.id === "open") {
-      void openWorkspaceFile();
+      void runFileCommand(openWorkspaceFile);
+    } else if (command.id === "hub-download") {
+      if (!fileCommandRunning) hubDownloadBtn?.click();
     } else if (command.id === "redo") {
       manager.workspace.undo(true);
       refreshCode();
@@ -714,6 +735,12 @@ const handleDesktopMenuCommand = (command: DesktopMenuCommand): void => {
         select.value = command.value;
         dispatchChange(select);
       }
+    } else if (command.id === "hub-slot" && hubSlotSelect) {
+      const slotExists = Array.from(hubSlotSelect.options).some((option) => option.value === command.value);
+      if (slotExists) {
+        hubSlotSelect.value = command.value;
+        dispatchChange(hubSlotSelect);
+      }
     } else if (command.id === "text-size" && textSizeSlider) {
       const value = Number(command.value);
       if (value >= 100 && value <= 200 && value % 5 === 0) {
@@ -732,6 +759,10 @@ const getWorkspaceSnapshot = (): { state: object; fingerprint: string } => {
 };
 
 let savedWorkspaceFingerprint = getWorkspaceSnapshot().fingerprint;
+// After Restart the open file belongs to the old project.
+let saveNeedsNewFile = false;
+// Save and Hub download are ignored during an open: they would use the old or half-loaded project.
+let fileCommandRunning = false;
 
 if (isElectronShell) {
   window.addEventListener("beforeunload", (event) => {
@@ -742,7 +773,7 @@ if (isElectronShell) {
   });
 }
 
-const saveWorkspaceFile = async (): Promise<void> => {
+const saveWorkspaceFile = async (saveAs: boolean): Promise<void> => {
   try {
     const snapshot = getWorkspaceSnapshot();
     const contents = JSON.stringify(
@@ -750,8 +781,15 @@ const saveWorkspaceFile = async (): Promise<void> => {
       null,
       2,
     );
-    const result = await saveDesktopWorkspace(contents, defaultUcBlocklyWorkspaceFilename());
-    if (!result.canceled) savedWorkspaceFingerprint = snapshot.fingerprint;
+    const result = await saveDesktopWorkspace(
+      contents,
+      defaultUcBlocklyWorkspaceFilename(),
+      saveAs || saveNeedsNewFile,
+    );
+    if (!result.canceled) {
+      savedWorkspaceFingerprint = snapshot.fingerprint;
+      saveNeedsNewFile = false;
+    }
   } catch (error) {
     console.error("[EMA] save workspace:", error);
     window.alert(getShellMessage("FILE_SAVE_ERROR", uiLanguage));
@@ -782,7 +820,11 @@ const applyLoadedProjectPreferences = (contents: string): void => {
 const openWorkspaceFile = async (): Promise<void> => {
   try {
     const result = await openDesktopWorkspace();
-    if (result.canceled || !result.text || !result.token) return;
+    if (result.canceled) return;
+    if (!result.text?.trim() || !result.token) {
+      window.alert(getShellMessage("FILE_INVALID_FORMAT", uiLanguage));
+      return;
+    }
     const hasUserBlocks = manager.workspace
       .getAllBlocks(false)
       .some((block) => block.type !== "board_base_setup_loop");
@@ -817,6 +859,7 @@ const openWorkspaceFile = async (): Promise<void> => {
     applyLoadedProjectPreferences(result.text);
     await acceptOpenedWorkspace(result.token, !merge);
     if (!merge) savedWorkspaceFingerprint = getWorkspaceSnapshot().fingerprint;
+    saveNeedsNewFile = false;
     refreshCode();
     resizeWorkspace();
     applyFlyoutOpen(readFlyoutOpen());
